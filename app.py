@@ -1060,43 +1060,52 @@ if st.session_state.recipes:
         if st.button(f"➕ 레시피 더보기 ({vis} / {total}개 표시 중 · {rem}개 더 있음)", use_container_width=True):
             st.session_state.visible_count += 4
             st.rerun()
+# ❌ 기존 코드에 이런 식으로 되어 있는 부분을 찾아서 지우세요!
+text = text + "한다."
+# 또는
+text = re.sub(r'...', '한다.', text)
 import re
 
 def clean_recipe_step(text: str) -> str:
-    # 1. 줄바꿈 및 다중 공백 정리
+    # 1. 공백 정리 및 앞 번호(1., 2.) 제거
     text = re.sub(r'\s+', ' ', text).strip()
-    
-    # 2. 문장 앞 불필요한 번호/기호 제거 (UI에서 1., 2. 번호를 새로 매기는 경우)
     text = re.sub(r'^\d+[\.\)]\s*', '', text)
     
-    # 3. 문장 끝의 마침표, 느낌표, 물음표 등 특수문자 임시 제거
+    # 2. 끝에 붙은 특수문자(. ! ? ~) 제거
     text = re.sub(r'[.!?~]+$', '', text).strip()
     if not text:
         return ""
 
-    # 4. 구어체/존댓말 어미를 깔끔한 평서형(~다)으로 변환
-    replacements = [
-        (r'(줄\s*거|할\s*거|될\s*거)(예요|에요)$', r'\1다'),   # 줄거에요 -> 줄거다
-        (r'(예요|에요)$', '다'),                              # ~에요 -> ~다
-        (r'(더라구요|더라고요|던데요)$', '다'),               # 좋지 않더라구요 -> 좋지 않다
-        (r'(습니다|ㅂ니다)$', '다'),                          # 넣습니다 -> 넣다 (또는 그대로 두어도 무방)
-        (r'해요$', '한다'),                                   # 손질해요 -> 손질한다
-        (r'(아요|어요|여요|죠|지요|요)$', '다'),              # 자르세요/넣어요 -> 자르세다(아래 예외처리)
-    ]
+    # 3. 잘못 붙은 '한다' 중복 제거 (자른다한다 -> 자른다, 만다한다 -> 만다, 좋한다 -> 좋다)
+    text = re.sub(r'다한다$', '다', text)
+    text = re.sub(r'좋한다$', '좋다', text)
+    text = re.sub(r'(어요|아요|예요|에요|더라구요|더라고요)한다$', r'\1', text)
 
-    # 명령형 존댓말(~세요, ~주세요) 우선 처리
+    # 4. 구어체/존댓말 어미를 깔끔한 '~다'로 통일
     if re.search(r'주세요$', text):
         text = re.sub(r'주세요$', '준다', text)
     elif re.search(r'세요$', text):
         text = re.sub(r'세요$', '는다', text)
     else:
+        replacements = [
+            (r'(줄\s*거|할\s*거|될\s*거)(예요|에요)$', r'\1다'),
+            (r'(예요|에요)$', '다'),
+            (r'(더라구요|더라고요|던데요)$', '다'),
+            (r'(습니다|ㅂ니다)$', '다'),
+            (r'해요$', '한다'),
+            (r'(아요|어요|여요|죠|지요|요)$', '다'),
+        ]
         for pattern, repl in replacements:
             if re.search(pattern, text):
                 text = re.sub(pattern, repl, text)
                 break
 
-    # 5. 이미 '다'로 끝나면 마침표만 붙이고, 명사형 등으로 끝나면 마침표로 마무리
+    # 5. 마침표 하나로 마무리
     if not text.endswith('.'):
         text += '.'
         
     return text
+# Streamlit 화면 출력 부분 예시
+for idx, step in enumerate(recipe["steps"], 1):
+    clean_step = clean_recipe_step(step)  # 출력 직전에 한 번 더 정제!
+    st.write(f"{idx}. {clean_step}")
