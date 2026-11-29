@@ -1,4 +1,5 @@
 import datetime
+import html
 import json
 import os
 import re
@@ -10,6 +11,42 @@ import pandas as pd
 import streamlit as st
 
 st.set_page_config(page_title="스마트 냉장고", page_icon="🧊", layout="wide")
+
+# 스트림릿 기본 빨간색/주황색 위젯 포인트를 무채색(차콜·그레이)으로 통일하는 CSS
+st.markdown(
+    """
+    <style>
+    /* Primary 버튼 무채색 변경 */
+    div.stButton > button[kind="primary"],
+    div.stButton > button[data-testid="baseButton-primary"] {
+        background-color: #27272A !important;
+        border-color: #27272A !important;
+        color: #FFFFFF !important;
+    }
+    div.stButton > button[kind="primary"]:hover,
+    div.stButton > button[data-testid="baseButton-primary"]:hover {
+        background-color: #3F3F46 !important;
+        border-color: #3F3F46 !important;
+    }
+    /* Multiselect 선택 칩 무채색 변경 */
+    span[data-baseweb="tag"] {
+        background-color: #3F3F46 !important;
+        color: #FFFFFF !important;
+    }
+    span[data-baseweb="tag"] span {
+        color: #FFFFFF !important;
+    }
+    /* 탭 하단 강조선 무채색 변경 */
+    button[data-baseweb="tab"][aria-selected="true"] {
+        color: #18181B !important;
+    }
+    div[data-baseweb="tab-highlight"] {
+        background-color: #27272A !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 DATA_FILE = "fridge_data.json"
 
@@ -109,8 +146,18 @@ HEADERS = {
 def clean_html(raw_html):
     return "\n".join(line.strip() for line in raw_html.splitlines() if line.strip())
 
+def highlight_matched_ingredients(text, chosen_ingredients):
+    """선택한 냉장고 재료와 일치하는 단어를 볼드체로 강조하는 함수"""
+    escaped = html.escape(text)
+    if not chosen_ingredients:
+        return escaped
+    unique_ings = sorted({ing.strip() for ing in chosen_ingredients if ing.strip()}, key=len, reverse=True)
+    if not unique_ings:
+        return escaped
+    pattern = re.compile("(" + "|".join(re.escape(ing) for ing in unique_ings) + ")")
+    return pattern.sub(r"<b style='color:#111827; font-weight:800; background:#E5E7EB; padding:0 3px; border-radius:4px;'>\1</b>", escaped)
+
 def with_eul_reul(word):
-    """받침 유무에 따라 자연스럽게 '을' 또는 '를'을 붙이는 함수"""
     w = word.strip()
     if not w:
         return w
@@ -412,7 +459,7 @@ def extract_clean_steps(raw_blocks, max_steps=4):
             break
     return [f"{idx}. {s}" for idx, s in enumerate(sentences, 1)]
 
-# 3. 3대 레시피 크롤러
+# 3. 3대 레시피 크롤러 (모든 레시피에 원본 링크 포함)
 def fetch_10000recipe_detail(item_tuple):
     title, detail_url, ingredients = item_tuple
     ing_joined = ", ".join(ingredients)
@@ -437,8 +484,12 @@ def fetch_10000recipe_detail(item_tuple):
                 "3. 간장·다진마늘·후추로 간을 맞춰 한 번 더 볶아 완성한다."
             ]
         return {
-            "출처": "만개의 레시피", "뱃지색": "#FF8A65", "배경색": "#FFF8F3",
-            "이모지": "🍳", "레시피명": title, "재료요약": ing_summary, "조리법": steps
+            "출처": "만개의 레시피",
+            "이모지": "🍳",
+            "레시피명": title,
+            "재료요약": ing_summary,
+            "조리법": steps,
+            "링크": detail_url
         }
     except Exception:
         return None
@@ -493,8 +544,12 @@ def crawl_homefoodwiki_combo(ingredients, limit=6):
                         "2. 센 불에서 빠르게 익혀 식감을 살린 뒤 기본 양념으로 마무리한다."
                     ]
                 results.append({
-                    "출처": "집밥백과", "뱃지색": "#66BB6A", "배경색": "#F3FAF4",
-                    "이모지": "📖", "레시피명": title, "재료요약": f"{ing_joined}, 기본 집밥 양념", "조리법": steps
+                    "출처": "집밥백과",
+                    "이모지": "📖",
+                    "레시피명": title,
+                    "재료요약": f"{ing_joined}, 기본 집밥 양념",
+                    "조리법": steps,
+                    "링크": href
                 })
                 if len(results) >= limit:
                     break
@@ -506,14 +561,16 @@ def crawl_ddukddak_combo(ingredients, limit=6):
     results = []
     ing_joined = ", ".join(ingredients)
     query = urllib.parse.quote(f"뚝딱이형 {' '.join(ingredients)} 레시피")
-    url = f"https://search.naver.com/search.naver?where=view&query={query}"
+    search_url = f"https://search.naver.com/search.naver?where=view&query={query}"
     try:
-        res = requests.get(url, headers=HEADERS, timeout=5)
+        res = requests.get(search_url, headers=HEADERS, timeout=5)
         soup = BeautifulSoup(res.text, "html.parser")
         titles = soup.select("a.title_link")
         descs = soup.select("div.dsc_area, a.dsc_link")
         for idx in range(min(limit, len(titles))):
             title = titles[idx].get_text(strip=True)
+            href = titles[idx].get("href", "")
+            post_url = href if href.startswith("http") else search_url
             snippet = descs[idx].get_text(" ", strip=True) if idx < len(descs) else ""
             steps = extract_clean_steps([snippet], max_steps=3) if snippet else []
             if not steps:
@@ -522,8 +579,12 @@ def crawl_ddukddak_combo(ingredients, limit=6):
                     "2. 설탕 1스푼, 간장 2스푼, 굴소스 1스푼을 넣고 강불에 3분간 볶아 완성한다."
                 ]
             results.append({
-                "출처": "뚝딱 레시피", "뱃지색": "#FFA726", "배경색": "#FFFDF2",
-                "이모지": "⚡", "레시피명": title, "재료요약": f"{ing_joined}, 간장·설탕·굴소스", "조리법": steps
+                "출처": "뚝딱 레시피",
+                "이모지": "⚡",
+                "레시피명": title,
+                "재료요약": f"{ing_joined}, 간장·설탕·굴소스",
+                "조리법": steps,
+                "링크": post_url
             })
     except Exception:
         pass
@@ -537,7 +598,6 @@ def search_combo_recipes(ingredients):
 
     existing_titles = {r["레시피명"] for r in all_recipes}
 
-    # 재료를 4개 이상 골랐을 때 검색 결과가 부족하면 핵심 재료 3개·2개 조합으로 추가 검색
     if len(all_recipes) < 4 and len(ingredients) >= 4:
         for r in crawl_10000recipe_combo(ingredients[:3], limit=6):
             if r["레시피명"] not in existing_titles:
@@ -553,48 +613,57 @@ def search_combo_recipes(ingredients):
     combo_text = " · ".join(ingredients)
     ing_joined = ", ".join(ingredients)
     ing_obj = with_eul_reul(ing_joined)
+    q_encoded = urllib.parse.quote(" ".join(ingredients))
 
     if not all_recipes:
         all_recipes = [
             {
-                "출처": "만개의 레시피", "뱃지색": "#FF8A65", "배경색": "#FFF8F3", "이모지": "🍳",
+                "출처": "만개의 레시피",
+                "이모지": "🍳",
                 "레시피명": f"{combo_text} 특제 간장 볶음",
                 "재료요약": f"{ing_joined}, 진간장 2T, 다진마늘 1T, 올리고당 1T, 참기름",
                 "조리법": [
                     f"1. {ing_obj} 먹기 좋은 한입 크기로 썰어 준비한다.",
                     "2. 중불로 달군 팬에 식용유를 두르고 재료를 넣어 3분간 볶는다.",
                     "3. 간장·다진마늘·올리고당을 넣고 양념이 배어들 때까지 2분 더 볶아 완성한다."
-                ]
+                ],
+                "링크": f"https://www.10000recipe.com/recipe/list.html?q={q_encoded}"
             },
             {
-                "출처": "뚝딱 레시피", "뱃지색": "#FFA726", "배경색": "#FFFDF2", "이모지": "⚡",
+                "출처": "뚝딱 레시피",
+                "이모지": "⚡",
                 "레시피명": f"5분 완성 {combo_text} 덮밥",
                 "재료요약": f"{ing_joined}, 밥 1공기, 굴소스 1.5T, 후추 약간",
                 "조리법": [
                     f"1. 준비한 {ing_obj} 팬에 넣고 강불에서 빠르게 익힌다.",
                     "2. 굴소스 1.5스푼과 물 3스푼을 넣고 자작하게 1분간 끓인다.",
                     "3. 따뜻한 밥 위에 듬뿍 올리고 후추를 뿌려 완성한다."
-                ]
+                ],
+                "링크": f"https://search.naver.com/search.naver?where=view&query={urllib.parse.quote('뚝딱이형 ' + ' '.join(ingredients))}"
             },
             {
-                "출처": "집밥백과", "뱃지색": "#66BB6A", "배경색": "#F3FAF4", "이모지": "📖",
+                "출처": "집밥백과",
+                "이모지": "📖",
                 "레시피명": f"얼큰한 {combo_text} 찌개",
                 "재료요약": f"{ing_joined}, 고춧가루 1.5T, 국간장 1T, 다진마늘 1T, 물 400ml",
                 "조리법": [
                     f"1. 냄비에 물 400ml와 손질한 {ing_obj} 넣고 끓인다.",
                     "2. 고춧가루, 국간장, 다진마늘을 풀어 넣고 중불에서 7분간 더 끓인다.",
                     "3. 기호에 따라 소금으로 간을 맞춘 뒤 한소끔 끓여 마무리한다."
-                ]
+                ],
+                "링크": f"https://homefoodwiki.com/?s={q_encoded}"
             },
             {
-                "출처": "만개의 레시피", "뱃지색": "#FF8A65", "배경색": "#FFF8F3", "이모지": "🍳",
+                "출처": "만개의 레시피",
+                "이모지": "🍳",
                 "레시피명": f"고소한 {combo_text} 계란전",
                 "재료요약": f"{ing_joined}, 계란 2개, 부침가루 2T, 소금 약간",
                 "조리법": [
                     f"1. {ing_obj} 잘게 다져 볼에 담는다.",
                     "2. 계란 2개와 부침가루 2스푼, 소금을 넣고 고루 섞는다.",
                     "3. 기름 두른 팬에 한 숟가락씩 떠 올려 앞뒤로 노릇하게 부쳐낸다."
-                ]
+                ],
+                "링크": f"https://www.10000recipe.com/recipe/list.html?q={q_encoded}"
             }
         ]
     return all_recipes
@@ -692,33 +761,43 @@ def render_fridge_html(items, freezer_open=False, fridge_open=False):
     """
     return clean_html(raw)
 
-def render_recipe_cards_html(visible_recipes, target_labels, total_count):
-    badges = " <span style='color:#FFB300; font-weight:bold;'>+</span> ".join([
-        f"<span style='background:#FFEBEE; color:#D32F2F; padding:3px 11px; border-radius:16px; font-weight:bold; font-size:13px; border:1px solid #FFCDD2;'>{lbl}</span>"
+# 무채색 레시피 카드 보드 + 원본 링크 + 일치 재료 볼드체 강조
+def render_recipe_cards_html(visible_recipes, target_labels, chosen_ingredients, total_count):
+    badges = " <span style='color:#71717A; font-weight:bold;'>+</span> ".join([
+        f"<span style='background:#F4F4F5; color:#18181B; padding:3px 11px; border-radius:16px; font-weight:700; font-size:13px; border:1px solid #D4D4D8;'>{html.escape(lbl)}</span>"
         for lbl in target_labels
     ])
     cards = []
     for r in visible_recipes:
-        steps_html = "".join([f"<div style='margin-bottom:4px;'>{s}</div>" for s in r["조리법"]])
+        link_url = html.escape(r.get("링크", "#"), quote=True)
+        title_highlighted = highlight_matched_ingredients(r["레시피명"], chosen_ingredients)
+        ing_highlighted = highlight_matched_ingredients(r["재료요약"], chosen_ingredients)
+        steps_html = "".join([f"<div style='margin-bottom:4px;'>{html.escape(s)}</div>" for s in r["조리법"]])
+
         cards.append(
-            f"<div style='background:{r['배경색']}; display:flex; flex-direction:column; gap:10px; padding:18px; border-radius:20px; border:1.5px solid rgba(0,0,0,0.06); box-shadow:0 4px 12px rgba(0,0,0,0.04);'>"
+            f"<div style='background:#FAFAFA; display:flex; flex-direction:column; justify-content:space-between; gap:10px; padding:18px; border-radius:20px; border:1.5px solid #E4E4E7; box-shadow:0 4px 12px rgba(0,0,0,0.04);'>"
+            f"<div style='display:flex; flex-direction:column; gap:10px;'>"
             f"<div style='display:flex; justify-content:space-between; align-items:flex-start; gap:10px;'>"
-            f"<div style='font-size:16px; font-weight:700; color:#3E2723; line-height:1.35;'>{r['레시피명']}</div>"
-            f"<span style='flex-shrink:0; background:{r['뱃지색']}; color:white; font-weight:700; font-size:12px; padding:3px 10px; border-radius:14px; white-space:nowrap;'>{r['이모지']} 출처: {r['출처']}</span>"
+            f"<a href='{link_url}' target='_blank' rel='noopener noreferrer' style='font-size:16px; font-weight:700; color:#18181B; line-height:1.35; text-decoration:none;'>{title_highlighted}</a>"
+            f"<span style='flex-shrink:0; background:#3F3F46; color:#FFFFFF; font-weight:700; font-size:12px; padding:3px 10px; border-radius:14px; white-space:nowrap;'>{r['이모지']} 출처: {html.escape(r['출처'])}</span>"
             f"</div>"
-            f"<div style='font-size:12.5px; color:#6D4C41; background:rgba(255,255,255,0.75); padding:7px 11px; border-radius:10px;'><b>🧺 재료:</b> {r['재료요약']}</div>"
-            f"<div style='font-size:13.5px; color:#37474F; line-height:1.55; background:#FFFFFF; padding:11px 13px; border-radius:12px; border:1px solid rgba(0,0,0,0.04);'>{steps_html}</div>"
+            f"<div style='font-size:12.5px; color:#3F3F46; background:#F4F4F5; padding:8px 11px; border-radius:10px; border:1px solid #E4E4E7;'><b>🧺 재료:</b> {ing_highlighted}</div>"
+            f"<div style='font-size:13.5px; color:#27272A; line-height:1.55; background:#FFFFFF; padding:11px 13px; border-radius:12px; border:1px solid #E4E4E7;'>{steps_html}</div>"
+            f"</div>"
+            f"<div style='display:flex; justify-content:flex-end; margin-top:2px;'>"
+            f"<a href='{link_url}' target='_blank' rel='noopener noreferrer' style='font-size:12px; font-weight:700; color:#18181B; background:#E4E4E7; padding:5px 12px; border-radius:12px; text-decoration:none;'>🔗 원본 레시피 보기 ↗</a>"
+            f"</div>"
             f"</div>"
         )
     raw = f"""
-    <div style="background:#FFFDF9; border:2px solid #FFE0B2; border-radius:24px; padding:20px; margin-top:10px;">
-        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; background:#FFFFFF; padding:12px 18px; border-radius:18px; border:1.5px solid #FFECB3; margin-bottom:16px;">
+    <div style="background:#F8FAFC; border:2px solid #CBD5E1; border-radius:24px; padding:20px; margin-top:10px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; background:#FFFFFF; padding:12px 18px; border-radius:18px; border:1.5px solid #E2E8F0; margin-bottom:16px;">
             <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
                 <span style="font-size:22px;">👩‍🍳</span>
-                <span style="font-weight:700; font-size:16px; color:#5D4037;">선택 재료 조합:</span>
+                <span style="font-weight:700; font-size:16px; color:#18181B;">선택 재료 조합:</span>
                 {badges}
             </div>
-            <span style="font-size:12px; font-weight:700; color:#8D6E63; background:#FFF8E1; padding:4px 12px; border-radius:14px;">총 {total_count}개 중 {len(visible_recipes)}개 표시 중</span>
+            <span style="font-size:12px; font-weight:700; color:#3F3F46; background:#F4F4F5; padding:4px 12px; border-radius:14px; border:1px solid #E4E4E7;">총 {total_count}개 중 {len(visible_recipes)}개 표시 중</span>
         </div>
         <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(310px, 1fr)); gap:16px;">
             {''.join(cards)}
@@ -742,6 +821,8 @@ if "visible_count" not in st.session_state:
     st.session_state.visible_count = 4
 if "target_labels" not in st.session_state:
     st.session_state.target_labels = []
+if "chosen_ingredients" not in st.session_state:
+    st.session_state.chosen_ingredients = []
 
 # 6. 메인 UI 레이아웃
 col_left, col_right = st.columns([1, 1.15], gap="large")
@@ -863,12 +944,18 @@ if st.button("🍳 선택한 재료로 간단 레시피 보기", type="primary",
             st.session_state.recipes = search_combo_recipes(chosen_ings)
             st.session_state.visible_count = 4
             st.session_state.target_labels = selected_options
+            st.session_state.chosen_ingredients = chosen_ings
 
 if st.session_state.recipes:
     total = len(st.session_state.recipes)
     vis = min(total, st.session_state.visible_count)
     st.markdown(
-        render_recipe_cards_html(st.session_state.recipes[:vis], st.session_state.target_labels, total),
+        render_recipe_cards_html(
+            st.session_state.recipes[:vis],
+            st.session_state.target_labels,
+            st.session_state.chosen_ingredients,
+            total
+        ),
         unsafe_allow_html=True
     )
     rem = total - vis
