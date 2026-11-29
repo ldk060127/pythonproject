@@ -19,7 +19,7 @@ st.markdown(
     :root {
         --primary-color: #27272A !important;
     }
-    /* 최상단 무지개/빨간색 데코 라인 무채색 변경 */
+    /* 최상단 데코 라인 무채색 변경 */
     div[data-testid="stDecoration"] {
         background: linear-gradient(90deg, #18181B, #71717A) !important;
     }
@@ -256,6 +256,8 @@ def get_icon(name):
     return "🥗"
 
 def format_status(days_left):
+    if days_left is None:
+        return ""
     if days_left < 0:
         return f"🚨 만료 (D+{-days_left})"
     elif days_left == 0:
@@ -269,14 +271,22 @@ def refresh_items(items):
     today = datetime.date.today()
     refreshed = []
     for item in items:
-        try:
-            exp_date = datetime.datetime.strptime(item["소비기한"], "%Y-%m-%d").date()
-            days_left = (exp_date - today).days
-        except Exception:
-            days_left = item.get("남은일수", 7)
         new_item = dict(item)
-        new_item["남은일수"] = days_left
-        new_item["상태"] = format_status(days_left)
+        exp_str = str(item.get("소비기한", "")).strip()
+        if not exp_str:
+            new_item["소비기한"] = ""
+            new_item["남은일수"] = None
+            new_item["상태"] = ""
+        else:
+            try:
+                exp_date = datetime.datetime.strptime(exp_str, "%Y-%m-%d").date()
+                days_left = (exp_date - today).days
+                new_item["남은일수"] = days_left
+                new_item["상태"] = format_status(days_left)
+            except Exception:
+                new_item["소비기한"] = ""
+                new_item["남은일수"] = None
+                new_item["상태"] = ""
         refreshed.append(new_item)
     return refreshed
 
@@ -354,22 +364,23 @@ def calculate_expiry(ingredient_name, purchase_date_obj, storage="냉장", custo
                 expiry_date = purchase_date + datetime.timedelta(days=found_days)
                 source_note = f"🔍 실시간 웹 검색으로 찾은 소비기한({storage} 약 {found_days}일)을 적용했습니다."
             else:
-                fallback_days = 7 if storage == "냉장" else 45
-                expiry_date = purchase_date + datetime.timedelta(days=fallback_days)
-                source_note = f"⚠️ 웹 검색 결과가 부족해 임시 기간({storage} {fallback_days}일)을 적용했습니다."
+                source_note = "⚠️ 웹 검색 결과가 없어 소비기한을 빈칸으로 두었습니다."
         else:
-            fallback_days = 7 if storage == "냉장" else 45
-            expiry_date = purchase_date + datetime.timedelta(days=fallback_days)
-            source_note = f"📌 기본 기간({storage} {fallback_days}일)을 적용했습니다."
+            source_note = "📌 소비기한 정보가 없어 빈칸으로 두었습니다."
 
-    days_left = (expiry_date - datetime.date.today()).days
+    if expiry_date is not None:
+        expiry_str = expiry_date.strftime("%Y-%m-%d")
+        days_left = (expiry_date - datetime.date.today()).days
+    else:
+        expiry_str = ""
+        days_left = None
 
     return {
         "보관": storage,
         "재료명": name,
         "아이콘": get_icon(name),
         "구매일": purchase_date_str,
-        "소비기한": expiry_date.strftime("%Y-%m-%d"),
+        "소비기한": expiry_str,
         "남은일수": days_left,
         "상태": format_status(days_left),
         "안내": source_note
@@ -736,26 +747,33 @@ def search_combo_recipes(ingredients):
 def build_shelf_items_html(items, empty_msg):
     if not items:
         return f"<div style='text-align:center; color:#78909C; font-size:12px; padding-top:35px;'>{empty_msg}</div>"
-    sorted_items = sorted(items, key=lambda x: x["남은일수"])
+    sorted_items = sorted(items, key=lambda x: x["남은일수"] if x.get("남은일수") is not None else 999999)
     cards = []
     for item in sorted_items:
-        d = item["남은일수"]
-        exp_short = item["소비기한"][5:].replace("-", ".")
-        if d < 0:
-            chip_bg, chip_color, d_text = "#FFCDD2", "#C62828", f"만료 D+{-d}"
-        elif d == 0:
-            chip_bg, chip_color, d_text = "#FFE0B2", "#E65100", "오늘까지!"
-        elif d <= 3:
-            chip_bg, chip_color, d_text = "#FFF9C4", "#F57F17", f"임박 D-{d}"
+        d = item.get("남은일수")
+        exp_str = str(item.get("소비기한", "")).strip()
+        if d is None or not exp_str:
+            sub_row = "<div style='height:15px; margin-top:4px;'></div>"
         else:
-            chip_bg, chip_color, d_text = "#E8F5E9", "#2E7D32", f"D-{d}"
+            exp_short = exp_str[5:].replace("-", ".")
+            if d < 0:
+                chip_bg, chip_color, d_text = "#FFCDD2", "#C62828", f"만료 D+{-d}"
+            elif d == 0:
+                chip_bg, chip_color, d_text = "#FFE0B2", "#E65100", "오늘까지!"
+            elif d <= 3:
+                chip_bg, chip_color, d_text = "#FFF9C4", "#F57F17", f"임박 D-{d}"
+            else:
+                chip_bg, chip_color, d_text = "#E8F5E9", "#2E7D32", f"D-{d}"
+            sub_row = (
+                f"<div style='display:flex; justify-content:space-between; align-items:center; margin-top:4px;'>"
+                f"<span style='font-size:10.5px; color:#607D8B; font-weight:600;'>~{exp_short}</span>"
+                f"<span style='font-size:10px; font-weight:700; background:{chip_bg}; color:{chip_color}; padding:1px 6px; border-radius:8px;'>{d_text}</span>"
+                f"</div>"
+            )
         cards.append(
             f"<div style='background:rgba(255,255,255,0.92); border-radius:14px; padding:7px 9px; box-shadow:0 3px 6px rgba(0,0,0,0.06); border:1.5px solid #FFFFFF;'>"
             f"<div style='font-size:13px; font-weight:700; color:#37474F;'>{item['아이콘']} {item['재료명']}</div>"
-            f"<div style='display:flex; justify-content:space-between; align-items:center; margin-top:4px;'>"
-            f"<span style='font-size:10.5px; color:#607D8B; font-weight:600;'>~{exp_short}</span>"
-            f"<span style='font-size:10px; font-weight:700; background:{chip_bg}; color:{chip_color}; padding:1px 6px; border-radius:8px;'>{d_text}</span>"
-            f"</div></div>"
+            f"{sub_row}</div>"
         )
     return f"<div style='display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:4px;'>{''.join(cards)}</div>"
 
@@ -937,7 +955,8 @@ with col_right:
                 save_data(updated)
                 st.session_state.freezer_open = (storage_choice == "냉동")
                 st.session_state.fridge_open = (storage_choice == "냉장")
-                st.session_state.status_msg = f"**{new_item['아이콘']} {new_item['재료명']}** 저장이 완료되었습니다. → {new_item['안내']} (만료일: `{new_item['소비기한']}`)"
+                exp_info = f" (만료일: `{new_item['소비기한']}`)" if new_item["소비기한"] else ""
+                st.session_state.status_msg = f"**{new_item['아이콘']} {new_item['재료명']}** 저장이 완료되었습니다. → {new_item['안내']}{exp_info}"
                 st.rerun()
 
     with tab_edit:
@@ -975,7 +994,8 @@ with col_right:
                     save_data(updated)
                     st.session_state.freezer_open = (new_storage == "냉동")
                     st.session_state.fridge_open = (new_storage == "냉장")
-                    st.session_state.status_msg = f"**{target_name}** 수정이 완료되었습니다. → {edited_item['안내']} (만료일: `{edited_item['소비기한']}`)"
+                    exp_info = f" (만료일: `{edited_item['소비기한']}`)" if edited_item["소비기한"] else ""
+                    st.session_state.status_msg = f"**{target_name}** 수정이 완료되었습니다. → {edited_item['안내']}{exp_info}"
                     st.rerun()
             with bc2:
                 if st.button("꺼내기(삭제)", type="secondary", use_container_width=True):
@@ -993,13 +1013,16 @@ with col_right:
 st.divider()
 
 # 7. 임박 재료 선택 & 조합 레시피 추천 (개수 제한 없음)
-sorted_items = sorted(st.session_state.fridge_items, key=lambda x: x["남은일수"])
+sorted_items = sorted(st.session_state.fridge_items, key=lambda x: x["남은일수"] if x.get("남은일수") is not None else 999999)
 cb_options = []
 label_to_name = {}
 for item in sorted_items:
-    d = item["남은일수"]
-    d_str = f"만료 D+{-d}" if d < 0 else ("D-Day" if d == 0 else f"D-{d}")
-    lbl = f"{item['아이콘']} {item['재료명']} ({d_str})"
+    d = item.get("남은일수")
+    if d is None or not item.get("소비기한"):
+        lbl = f"{item['아이콘']} {item['재료명']}"
+    else:
+        d_str = f"만료 D+{-d}" if d < 0 else ("D-Day" if d == 0 else f"D-{d}")
+        lbl = f"{item['아이콘']} {item['재료명']} ({d_str})"
     cb_options.append(lbl)
     label_to_name[lbl] = item["재료명"]
 
