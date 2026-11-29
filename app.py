@@ -12,15 +12,15 @@ import streamlit as st
 
 st.set_page_config(page_title="스마트 냉장고", page_icon="🧊", layout="wide")
 
-# 스트림릿 기본 빨간색/주황색 위젯 포인트를 무채색(차콜·그레이)으로 통일하는 CSS
+# 냉장고 외 모든 UI 요소를 무채색(블랙·화이트·그레이)으로 통일하는 CSS
 st.markdown(
     """
     <style>
-    /* Primary 버튼 무채색 변경 */
+    /* Primary 버튼 무채색 */
     div.stButton > button[kind="primary"],
     div.stButton > button[data-testid="baseButton-primary"] {
-        background-color: #27272A !important;
-        border-color: #27272A !important;
+        background-color: #18181B !important;
+        border-color: #18181B !important;
         color: #FFFFFF !important;
     }
     div.stButton > button[kind="primary"]:hover,
@@ -28,20 +28,54 @@ st.markdown(
         background-color: #3F3F46 !important;
         border-color: #3F3F46 !important;
     }
-    /* Multiselect 선택 칩 무채색 변경 */
+    /* Secondary 버튼 무채색 */
+    div.stButton > button[kind="secondary"],
+    div.stButton > button[data-testid="baseButton-secondary"] {
+        background-color: #F4F4F5 !important;
+        border-color: #D4D4D8 !important;
+        color: #18181B !important;
+    }
+    div.stButton > button[kind="secondary"]:hover,
+    div.stButton > button[data-testid="baseButton-secondary"]:hover {
+        background-color: #E4E4E7 !important;
+        border-color: #A1A1AA !important;
+    }
+    /* Multiselect 선택 태그 무채색 */
     span[data-baseweb="tag"] {
-        background-color: #3F3F46 !important;
+        background-color: #27272A !important;
         color: #FFFFFF !important;
     }
     span[data-baseweb="tag"] span {
         color: #FFFFFF !important;
     }
-    /* 탭 하단 강조선 무채색 변경 */
+    /* 라디오 버튼 선택 색상 무채색 */
+    div[role="radiogroup"] label[data-baseweb="radio"] > div:first-child {
+        border-color: #3F3F46 !important;
+    }
+    div[role="radiogroup"] label[data-baseweb="radio"] > div:first-child > div {
+        background-color: #18181B !important;
+    }
+    /* 입력창·셀렉트박스 포커스 테두리 무채색 */
+    div[data-baseweb="input"]:focus-within,
+    div[data-baseweb="select"] > div:focus-within {
+        border-color: #27272A !important;
+        box-shadow: 0 0 0 1px #27272A !important;
+    }
+    /* 탭 강조선 무채색 */
     button[data-baseweb="tab"][aria-selected="true"] {
         color: #18181B !important;
     }
     div[data-baseweb="tab-highlight"] {
-        background-color: #27272A !important;
+        background-color: #18181B !important;
+    }
+    /* 기본 알림창(stAlert) 무채색 */
+    div[data-testid="stAlert"] {
+        background-color: #F4F4F5 !important;
+        color: #18181B !important;
+        border: 1px solid #D4D4D8 !important;
+    }
+    div[data-testid="stAlert"] svg {
+        fill: #3F3F46 !important;
     }
     </style>
     """,
@@ -147,7 +181,6 @@ def clean_html(raw_html):
     return "\n".join(line.strip() for line in raw_html.splitlines() if line.strip())
 
 def highlight_matched_ingredients(text, chosen_ingredients):
-    """선택한 냉장고 재료와 일치하는 단어를 볼드체로 강조하는 함수"""
     escaped = html.escape(text)
     if not chosen_ingredients:
         return escaped
@@ -155,7 +188,10 @@ def highlight_matched_ingredients(text, chosen_ingredients):
     if not unique_ings:
         return escaped
     pattern = re.compile("(" + "|".join(re.escape(ing) for ing in unique_ings) + ")")
-    return pattern.sub(r"<b style='color:#111827; font-weight:800; background:#E5E7EB; padding:0 3px; border-radius:4px;'>\1</b>", escaped)
+    return pattern.sub(
+        r"<b style='color:#09090B; font-weight:800; background:#E4E4E7; padding:0 4px; border-radius:4px;'>\1</b>",
+        escaped,
+    )
 
 def with_eul_reul(word):
     w = word.strip()
@@ -459,7 +495,7 @@ def extract_clean_steps(raw_blocks, max_steps=4):
             break
     return [f"{idx}. {s}" for idx, s in enumerate(sentences, 1)]
 
-# 3. 3대 레시피 크롤러 (모든 레시피에 원본 링크 포함)
+# 3. 3대 레시피 크롤러
 def fetch_10000recipe_detail(item_tuple):
     title, detail_url, ingredients = item_tuple
     ing_joined = ", ".join(ingredients)
@@ -668,7 +704,7 @@ def search_combo_recipes(ingredients):
         ]
     return all_recipes
 
-# 4. 2도어 파스텔 냉장고 HTML 렌더링
+# 4. 2도어 파스텔 냉장고 HTML 렌더링 (냉장고 컬러 유지)
 def build_shelf_items_html(items, empty_msg):
     if not items:
         return f"<div style='text-align:center; color:#78909C; font-size:12px; padding-top:35px;'>{empty_msg}</div>"
@@ -779,7 +815,7 @@ def render_recipe_cards_html(visible_recipes, target_labels, chosen_ingredients,
             f"<div style='display:flex; flex-direction:column; gap:10px;'>"
             f"<div style='display:flex; justify-content:space-between; align-items:flex-start; gap:10px;'>"
             f"<a href='{link_url}' target='_blank' rel='noopener noreferrer' style='font-size:16px; font-weight:700; color:#18181B; line-height:1.35; text-decoration:none;'>{title_highlighted}</a>"
-            f"<span style='flex-shrink:0; background:#3F3F46; color:#FFFFFF; font-weight:700; font-size:12px; padding:3px 10px; border-radius:14px; white-space:nowrap;'>{r['이모지']} 출처: {html.escape(r['출처'])}</span>"
+            f"<span style='flex-shrink:0; background:#27272A; color:#FFFFFF; font-weight:700; font-size:12px; padding:3px 10px; border-radius:14px; white-space:nowrap;'>{r['이모지']} 출처: {html.escape(r['출처'])}</span>"
             f"</div>"
             f"<div style='font-size:12.5px; color:#3F3F46; background:#F4F4F5; padding:8px 11px; border-radius:10px; border:1px solid #E4E4E7;'><b>🧺 재료:</b> {ing_highlighted}</div>"
             f"<div style='font-size:13.5px; color:#27272A; line-height:1.55; background:#FFFFFF; padding:11px 13px; border-radius:12px; border:1px solid #E4E4E7;'>{steps_html}</div>"
@@ -790,8 +826,8 @@ def render_recipe_cards_html(visible_recipes, target_labels, chosen_ingredients,
             f"</div>"
         )
     raw = f"""
-    <div style="background:#F8FAFC; border:2px solid #CBD5E1; border-radius:24px; padding:20px; margin-top:10px;">
-        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; background:#FFFFFF; padding:12px 18px; border-radius:18px; border:1.5px solid #E2E8F0; margin-bottom:16px;">
+    <div style="background:#F4F4F5; border:2px solid #D4D4D8; border-radius:24px; padding:20px; margin-top:10px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; background:#FFFFFF; padding:12px 18px; border-radius:18px; border:1.5px solid #E4E4E7; margin-bottom:16px;">
             <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
                 <span style="font-size:22px;">👩‍🍳</span>
                 <span style="font-weight:700; font-size:16px; color:#18181B;">선택 재료 조합:</span>
@@ -805,6 +841,17 @@ def render_recipe_cards_html(visible_recipes, target_labels, chosen_ingredients,
     </div>
     """
     return clean_html(raw)
+
+def render_monochrome_banner(msg_md):
+    """기존 파란색 st.info 대신 무채색 안내 배너를 렌더링하는 함수"""
+    cleaned = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", html.escape(msg_md))
+    cleaned = re.sub(r"`(.*?)`", r"<code style='background:#E4E4E7; color:#18181B; padding:1px 5px; border-radius:4px;'>\1</code>", cleaned)
+    banner_html = f"""
+    <div style="background:#F4F4F5; color:#18181B; border:1.5px solid #D4D4D8; border-radius:12px; padding:12px 16px; margin:10px 0 14px 0; font-size:14px; line-height:1.5;">
+        {cleaned}
+    </div>
+    """
+    st.markdown(clean_html(banner_html), unsafe_allow_html=True)
 
 # 5. 세션 상태 초기화
 if "fridge_items" not in st.session_state:
@@ -869,7 +916,7 @@ with col_right:
     with tab_edit:
         items = st.session_state.fridge_items
         if not items:
-            st.info("냉장고가 비어 있습니다.")
+            render_monochrome_banner("냉장고가 비어 있습니다.")
         else:
             item_labels = [f"[{i['보관']}] {i['재료명']}" for i in items]
             selected_lbl = st.selectbox("재료 선택", item_labels)
@@ -911,7 +958,7 @@ with col_right:
                     st.session_state.status_msg = f"🗑️ **{with_eul_reul(target_name)}** 냉장고에서 꺼냈습니다."
                     st.rerun()
 
-    st.info(st.session_state.status_msg)
+    render_monochrome_banner(st.session_state.status_msg)
     if st.session_state.fridge_items:
         df = pd.DataFrame(st.session_state.fridge_items)[["보관", "재료명", "구매일", "소비기한", "상태"]]
         st.dataframe(df, use_container_width=True, hide_index=True)
@@ -937,7 +984,7 @@ selected_options = st.multiselect(
 
 if st.button("🍳 선택한 재료로 간단 레시피 보기", type="primary", use_container_width=True):
     if not selected_options:
-        st.warning("☝️ 위 선택창에서 함께 요리할 재료를 1개 이상 선택해 주세요.")
+        render_monochrome_banner("☝️ 위 선택창에서 함께 요리할 재료를 1개 이상 선택해 주세요.")
     else:
         chosen_ings = [label_to_name[lbl] for lbl in selected_options]
         with st.spinner("만개의 레시피 · 집밥백과 · 뚝딱 레시피에서 조리법을 찾고 있습니다..."):
