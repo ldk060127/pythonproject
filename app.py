@@ -1060,9 +1060,7 @@ if st.session_state.recipes:
         if st.button(f"➕ 레시피 더보기 ({vis} / {total}개 표시 중 · {rem}개 더 있음)", use_container_width=True):
             st.session_state.visible_count += 4
             st.rerun()
-# ❌ 기존 코드에 이런 식으로 되어 있는 부분을 찾아서 지우세요!
-text = text + "한다."
-# 또는
+
 text = re.sub(r'...', '한다.', text)
 import re
 
