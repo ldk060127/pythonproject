@@ -287,63 +287,130 @@ def save_data(items):
     except Exception:
         pass
 
-# 2. 레시피 문장을 한국어 문법에 맞는 반말('~한다.')로 자연스럽게 변환하는 함수
-def normalize_to_handa(text):
-    t = re.sub(r"\s+", " ", text).strip()
-    t = re.sub(r"[.!~?]+$", "", t).strip()
-    if not t:
+# 2. 크롤링된 구어체·사투리·특수번호를 제거하고 표준 반말('~한다.')로 정제하는 함수
+CIRCLE_NUM_RE = r"[\u2460-\u24FF\u2776-\u2793\u3251-\u32BF]"
+
+def normalize_single_sentence(raw_sentence):
+    t = re.sub(CIRCLE_NUM_RE, " ", raw_sentence)
+    t = re.sub(r"^\s*(?:step\s*)?\d+\s*[.):\-]\s*", "", t, flags=re.IGNORECASE)
+    t = re.sub(r"[※▶★☆♥♡]+.*$", "", t)
+    t = re.sub(r"\([^)]*사진[^)]*\)", "", t)
+    t = re.sub(r"[~!?]+", " ", t)
+    t = re.sub(r"\.{2,}", " ", t)
+    t = re.sub(r"\s+", " ", t).strip(" .,")
+
+    if len(t) < 4:
         return ""
 
-    # 불규칙·자주 쓰이는 조리 동사 어미 정밀 교정
-    replacements = [
-        (r"해\s*주세요$", "한다"), (r"해주세요$", "한다"),
-        (r"주시면\s*됩니다$", "한다"), (r"하시면\s*됩니다$", "한다"),
-        (r"하면\s*됩니다$", "한다"), (r"됩니다$", "된다"), (r"돼요$", "된다"),
-        (r"합니다$", "한다"), (r"해요$", "한다"),
+    slang_map = [
+        (r"아빠\s*숟가락|아빠\s*수저", "큰술"),
+        (r"밥\s*숟가락|밥\s*수저", "큰술"),
+        (r"티\s*스푼|커피\s*스푼", "작은술"),
+        (r"바울에", "볼에"),
+        (r"삽겹살", "삼겹살"),
+        (r"사진의\s*분량대로|사진처럼", "분량대로"),
+        (r"이제\s*요기에|요기에|여기에다가", "여기에"),
+        (r"양념을\s*할\s*껀디요|양념을\s*할\s*건데요|양념을\s*할건데요", "양념한다"),
+        (r"할\s*껀디요|할\s*건데요|할건데요", "한다"),
+        (r"맛난디|맛있는데", "맛있으므로"),
+        (r"주시와유|주세유|주셔요", "준다"),
+        (r"해\s*줍시다|합시다", "한다"),
+        (r"준비해\s*줍시다|준비합시다", "준비한다"),
+        (r"넣어\s*줍시다|넣읍시다", "넣는다"),
+        (r"볶아\s*줍시다|볶읍시다", "볶는다"),
+        (r"무쳐\s*줍시다|무칩시다", "무친다"),
+        (r"생략\s*가능합니다|생략\s*가능해요|생략\s*가능|생략해도\s*됩니다|생략해도\s*돼요", "생략한다"),
+    ]
+    for pat, rep in slang_map:
+        t = re.sub(pat, rep, t)
+
+    t = re.sub(r"\s+", " ", t).strip(" .,")
+    if len(t) < 4:
+        return ""
+
+    verb_replacements = [
+        (r"(?:해|하)\s*주세요$", "한다"),
+        (r"(?:해|하)\s*준다$", "한다"),
+        (r"주시면\s*됩니다$", "한다"),
+        (r"하시면\s*됩니다$", "한다"),
+        (r"하면\s*됩니다$", "한다"),
+        (r"하면\s*된다$", "한다"),
+        (r"됩니다$", "된다"),
+        (r"돼요$", "된다"),
+        (r"합니다$", "한다"),
+        (r"해요$", "한다"),
         (r"만듭니다$", "만든다"), (r"만드세요$", "만든다"), (r"만들어요$", "만든다"),
-        (r"넣습니다$", "넣는다"), (r"넣으세요$", "넣는다"), (r"넣어요$", "넣는다"),
-        (r"볶습니다$", "볶는다"), (r"볶으세요$", "볶는다"), (r"볶아요$", "볶는다"),
-        (r"끓입니다$", "끓인다"), (r"끓이세요$", "끓인다"), (r"끓여요$", "끓인다"),
-        (r"썹니다$", "썬다"), (r"썰어주세요$", "썬다"), (r"썰어요$", "썬다"), (r"썰으세요$", "썬다"),
-        (r"자릅니다$", "자른다"), (r"자르세요$", "자른다"), (r"잘라주세요$", "자른다"), (r"잘라요$", "자른다"),
-        (r"섞습니다$", "섞는다"), (r"섞으세요$", "섞는다"), (r"섞어주세요$", "섞는다"), (r"섞어요$", "섞는다"),
-        (r"굽습니다$", "굽는다"), (r"구우세요$", "굽는다"), (r"구워주세요$", "굽는다"), (r"구워요$", "굽는다"),
-        (r"부칩니다$", "부친다"), (r"부치세요$", "부친다"), (r"부쳐주세요$", "부친다"), (r"부쳐요$", "부친다"),
-        (r"씻습니다$", "씻는다"), (r"씻으세요$", "씻는다"), (r"씻어주세요$", "씻는다"), (r"씻어요$", "씻는다"),
-        (r"다집니다$", "다진다"), (r"다지세요$", "다진다"), (r"다져주세요$", "다진다"), (r"다져요$", "다진다"),
-        (r"올립니다$", "올린다"), (r"올리세요$", "올린다"), (r"올려주세요$", "올린다"), (r"올려요$", "올린다"),
-        (r"뿌립니다$", "뿌린다"), (r"뿌리세요$", "뿌린다"), (r"뿌려주세요$", "뿌린다"), (r"뿌려요$", "뿌린다"),
-        (r"담습니다$", "담는다"), (r"담으세요$", "담는다"), (r"담아주세요$", "담는다"), (r"담아요$", "담는다"),
+        (r"넣습니다$", "넣는다"), (r"넣으세요$", "넣는다"), (r"넣어요$", "넣는다"), (r"넣어\s*준다$", "넣는다"),
+        (r"볶습니다$", "볶는다"), (r"볶으세요$", "볶는다"), (r"볶아요$", "볶는다"), (r"볶아\s*준다$", "볶는다"),
+        (r"끓입니다$", "끓인다"), (r"끓이세요$", "끓인다"), (r"끓여요$", "끓인다"), (r"끓여\s*준다$", "끓인다"),
+        (r"썹니다$", "썬다"), (r"썰어\s*주세요$", "썬다"), (r"썰어요$", "썬다"), (r"썰으세요$", "썬다"), (r"썰어\s*준다$", "썬다"),
+        (r"자릅니다$", "자른다"), (r"자르세요$", "자른다"), (r"잘라\s*주세요$", "자른다"), (r"잘라요$", "자른다"),
+        (r"섞습니다$", "섞는다"), (r"섞으세요$", "섞는다"), (r"섞어\s*주세요$", "섞는다"), (r"섞어요$", "섞는다"), (r"섞어\s*준다$", "섞는다"),
+        (r"무칩니다$", "무친다"), (r"무치세요$", "무친다"), (r"무쳐\s*주세요$", "무친다"), (r"무쳐요$", "무친다"), (r"무쳐\s*준다$", "무친다"),
+        (r"굽습니다$", "굽는다"), (r"구우세요$", "굽는다"), (r"구워\s*주세요$", "굽는다"), (r"구워요$", "굽는다"), (r"구워\s*준다$", "굽는다"),
+        (r"부칩니다$", "부친다"), (r"부치세요$", "부친다"), (r"부쳐\s*주세요$", "부친다"), (r"부쳐요$", "부친다"), (r"부쳐\s*준다$", "부친다"),
+        (r"씻습니다$", "씻는다"), (r"씻으세요$", "씻는다"), (r"씻어\s*주세요$", "씻는다"), (r"씻어요$", "씻는다"), (r"씻어\s*준다$", "씻는다"),
+        (r"다집니다$", "다진다"), (r"다지세요$", "다진다"), (r"다져\s*주세요$", "다진다"), (r"다져요$", "다진다"),
+        (r"올립니다$", "올린다"), (r"올리세요$", "올린다"), (r"올려\s*주세요$", "올린다"), (r"올려요$", "올린다"), (r"올려\s*준다$", "올린다"),
+        (r"뿌립니다$", "뿌린다"), (r"뿌리세요$", "뿌린다"), (r"뿌려\s*주세요$", "뿌린다"), (r"뿌려요$", "뿌린다"), (r"뿌려\s*준다$", "뿌린다"),
+        (r"담습니다$", "담는다"), (r"담으세요$", "담는다"), (r"담아\s*주세요$", "담는다"), (r"담아요$", "담는다"), (r"담아\s*준다$", "담는다"),
         (r"덜어냅니다$", "덜어낸다"), (r"덜어내세요$", "덜어낸다"), (r"덜어내요$", "덜어낸다"),
-        (r"익힙니다$", "익힌다"), (r"익히세요$", "익힌다"), (r"익혀주세요$", "익힌다"), (r"익혀요$", "익힌다"),
-        (r"줄입니다$", "줄인다"), (r"줄이세요$", "줄인다"), (r"줄여주세요$", "줄인다"), (r"줄여요$", "줄인다"),
+        (r"익힙니다$", "익힌다"), (r"익히세요$", "익힌다"), (r"익혀\s*주세요$", "익힌다"), (r"익혀요$", "익힌다"), (r"익혀\s*준다$", "익힌다"),
+        (r"줄입니다$", "줄인다"), (r"줄이세요$", "줄인다"), (r"줄여\s*주세요$", "줄인다"), (r"줄여요$", "줄인다"),
+        (r"재웁니다$", "재운다"), (r"재우세요$", "재운다"), (r"재워\s*주세요$", "재운다"), (r"재워요$", "재운다"),
+        (r"졸입니다$", "졸인다"), (r"졸이세요$", "졸인다"), (r"졸여\s*주세요$", "졸인다"), (r"졸여요$", "졸인다"),
+        (r"데칩니다$", "데친다"), (r"데치세요$", "데친다"), (r"데쳐\s*주세요$", "데친다"), (r"데쳐요$", "데친다"),
         (r"줍니다$", "준다"), (r"주세요$", "준다"), (r"줘요$", "준다"),
         (r"완성입니다$", "완성한다"), (r"완성이에요$", "완성한다"), (r"완성$", "완성한다"),
-        # 명사형 종결('~기', '~음') 교정
+        (r"생략$", "생략한다"),
         (r"넣기$", "넣는다"), (r"볶기$", "볶는다"), (r"끓이기$", "끓인다"),
         (r"썰기$", "썬다"), (r"자르기$", "자른다"), (r"섞기$", "섞는다"),
         (r"굽기$", "굽는다"), (r"씻기$", "씻는다"), (r"다지기$", "다진다"),
         (r"올리기$", "올린다"), (r"뿌리기$", "뿌린다"), (r"담기$", "담는다"),
         (r"익히기$", "익힌다"), (r"준비하기$", "준비한다"), (r"손질하기$", "손질한다"),
         (r"마무리하기$", "마무리한다"), (r"완성하기$", "완성한다"),
-        # 일반 존댓말 어미 처리
         (r"으세요$", "는다"), (r"세요$", "한다"),
         (r"습니다$", "한다"), (r"ㅂ니다$", "한다"),
         (r"어요$", "한다"), (r"아요$", "한다"), (r"여요$", "한다"),
         (r"것$", "것이다"),
     ]
-    for pattern, repl in replacements:
+
+    matched_verb = False
+    for pattern, repl in verb_replacements:
         if re.search(pattern, t):
             t = re.sub(pattern, repl, t)
+            matched_verb = True
             break
 
-    if not t.endswith("다"):
+    if not matched_verb:
+        if re.search(r"(?:한다|된다|는다|ㄴ다|썬다|만든다|온다|간다|준다|둔다|본다|친다|킨다|린다|신다|진다|핀다|빈다|민다|닌다|이다)$", t):
+            return t + "."
+        if re.search(r"(?:\d+\s*(?:T|t|큰술|작은술|스푼|개|g|ml|컵)|마늘|간장|고추장|고춧가루|설탕|소금|후추|미림|맛술|올리고당|참기름)$", t):
+            return f"{with_eul_reul(t)} 준비한다."
         if t.endswith(("기", "음", "함")):
             t = t[:-1] + "한다"
         else:
             t = t + "한다"
 
     return t + "."
+
+def extract_clean_steps(raw_blocks, max_steps=4):
+    sentences = []
+    for block in raw_blocks:
+        parts = re.split(rf"{CIRCLE_NUM_RE}|\n", block)
+        for p in parts:
+            sub_sents = re.split(r"(?<!\d)[.!?]+(?!\d)", p)
+            for s in sub_sents:
+                cleaned = normalize_single_sentence(s)
+                if cleaned and cleaned not in sentences:
+                    sentences.append(cleaned)
+                if len(sentences) >= max_steps:
+                    break
+            if len(sentences) >= max_steps:
+                break
+        if len(sentences) >= max_steps:
+            break
+    return [f"{idx}. {s}" for idx, s in enumerate(sentences, 1)]
 
 # 3. 3대 레시피 크롤러
 def fetch_10000recipe_detail(item_tuple):
@@ -360,14 +427,8 @@ def fetch_10000recipe_detail(item_tuple):
                 ing_list.append(txt)
         ing_summary = ", ".join(ing_list) if ing_list else ing_joined
 
-        steps = []
-        for idx, st_tag in enumerate(soup.select("div.view_step_cont")[:4], 1):
-            raw_txt = re.sub(r"\s+", " ", st_tag.get_text(" ", strip=True))
-            if len(raw_txt) > 65:
-                raw_txt = raw_txt[:62]
-            clean_step = normalize_to_handa(raw_txt)
-            if clean_step:
-                steps.append(f"{idx}. {clean_step}")
+        raw_blocks = [st_tag.get_text(" ", strip=True) for st_tag in soup.select("div.view_step_cont")[:6]]
+        steps = extract_clean_steps(raw_blocks, max_steps=4)
 
         if not steps:
             steps = [
@@ -423,8 +484,7 @@ def crawl_homefoodwiki_combo(ingredients, limit=6):
                     d_res = requests.get(href, headers=HEADERS, timeout=4)
                     d_soup = BeautifulSoup(d_res.text, "html.parser")
                     paras = [p.get_text(strip=True) for p in d_soup.select("div.entry-content p, div.entry-content li") if len(p.get_text(strip=True)) > 15]
-                    for idx, p in enumerate(paras[:3], 1):
-                        steps.append(f"{idx}. {normalize_to_handa(p[:65])}")
+                    steps = extract_clean_steps(paras[:5], max_steps=3)
                 except Exception:
                     pass
                 if not steps:
@@ -455,11 +515,12 @@ def crawl_ddukddak_combo(ingredients, limit=6):
         for idx in range(min(limit, len(titles))):
             title = titles[idx].get_text(strip=True)
             snippet = descs[idx].get_text(" ", strip=True) if idx < len(descs) else ""
-            sentences = [s.strip() for s in re.split(r"[.!?]", snippet) if len(s.strip()) > 8][:3]
-            steps = [f"{i+1}. {normalize_to_handa(s)}" for i, s in enumerate(sentences)] if sentences else [
-                f"1. {with_eul_reul(ing_joined)} 한입 크기로 썰어 팬에 올린다.",
-                "2. 설탕 1스푼, 간장 2스푼, 굴소스 1스푼을 넣고 강불에 3분간 볶아 완성한다."
-            ]
+            steps = extract_clean_steps([snippet], max_steps=3) if snippet else []
+            if not steps:
+                steps = [
+                    f"1. {with_eul_reul(ing_joined)} 한입 크기로 썰어 팬에 올린다.",
+                    "2. 설탕 1스푼, 간장 2스푼, 굴소스 1스푼을 넣고 강불에 3분간 볶아 완성한다."
+                ]
             results.append({
                 "출처": "뚝딱 레시피", "뱃지색": "#FFA726", "배경색": "#FFFDF2",
                 "이모지": "⚡", "레시피명": title, "재료요약": f"{ing_joined}, 간장·설탕·굴소스", "조리법": steps
@@ -474,8 +535,16 @@ def search_combo_recipes(ingredients):
     all_recipes.extend(crawl_homefoodwiki_combo(ingredients, limit=6))
     all_recipes.extend(crawl_ddukddak_combo(ingredients, limit=6))
 
+    existing_titles = {r["레시피명"] for r in all_recipes}
+
+    # 재료를 4개 이상 골랐을 때 검색 결과가 부족하면 핵심 재료 3개·2개 조합으로 추가 검색
+    if len(all_recipes) < 4 and len(ingredients) >= 4:
+        for r in crawl_10000recipe_combo(ingredients[:3], limit=6):
+            if r["레시피명"] not in existing_titles:
+                all_recipes.append(r)
+                existing_titles.add(r["레시피명"])
+
     if len(all_recipes) < 4 and len(ingredients) >= 2:
-        existing_titles = {r["레시피명"] for r in all_recipes}
         for r in crawl_10000recipe_combo(ingredients[:2], limit=6):
             if r["레시피명"] not in existing_titles:
                 all_recipes.append(r)
@@ -768,7 +837,7 @@ with col_right:
 
 st.divider()
 
-# 7. 임박 재료 선택 & 조합 레시피 추천
+# 7. 임박 재료 선택 & 조합 레시피 추천 (개수 제한 없음)
 sorted_items = sorted(st.session_state.fridge_items, key=lambda x: x["남은일수"])
 cb_options = []
 label_to_name = {}
@@ -780,15 +849,14 @@ for item in sorted_items:
     label_to_name[lbl] = item["재료명"]
 
 selected_options = st.multiselect(
-    "함께 요리할 재료를 선택해 주세요 (소비기한 임박순 · 2~3개 선택)",
+    "함께 요리할 재료를 선택해 주세요 (소비기한 임박순 · 개수 제한 없음)",
     options=cb_options,
-    default=cb_options[:2] if len(cb_options) >= 2 else cb_options,
-    max_selections=3
+    default=cb_options[:2] if len(cb_options) >= 2 else cb_options
 )
 
 if st.button("🍳 선택한 재료로 간단 레시피 보기", type="primary", use_container_width=True):
     if not selected_options:
-        st.warning("☝️ 위 선택창에서 함께 요리할 재료를 2~3개 선택해 주세요.")
+        st.warning("☝️ 위 선택창에서 함께 요리할 재료를 1개 이상 선택해 주세요.")
     else:
         chosen_ings = [label_to_name[lbl] for lbl in selected_options]
         with st.spinner("만개의 레시피 · 집밥백과 · 뚝딱 레시피에서 조리법을 찾고 있습니다..."):
