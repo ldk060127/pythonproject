@@ -12,11 +12,18 @@ import streamlit as st
 
 st.set_page_config(page_title="스마트 냉장고", page_icon="🧊", layout="wide")
 
-# 냉장고 외 모든 UI 요소를 무채색(블랙·화이트·그레이)으로 통일하는 CSS
+# 냉장고 외 모든 UI(호버, 포커스, 탭, 버튼, 상단바, 드롭다운)를 무채색으로 강제 고정
 st.markdown(
     """
     <style>
-    /* Primary 버튼 무채색 */
+    :root {
+        --primary-color: #27272A !important;
+    }
+    /* 최상단 무지개/빨간색 데코 라인 무채색 변경 */
+    div[data-testid="stDecoration"] {
+        background: linear-gradient(90deg, #18181B, #71717A) !important;
+    }
+    /* 모든 버튼(기본 + 마우스 호버 + 클릭 포커스) 무채색 */
     div.stButton > button[kind="primary"],
     div.stButton > button[data-testid="baseButton-primary"] {
         background-color: #18181B !important;
@@ -24,11 +31,14 @@ st.markdown(
         color: #FFFFFF !important;
     }
     div.stButton > button[kind="primary"]:hover,
-    div.stButton > button[data-testid="baseButton-primary"]:hover {
+    div.stButton > button[data-testid="baseButton-primary"]:hover,
+    div.stButton > button[kind="primary"]:focus,
+    div.stButton > button[data-testid="baseButton-primary"]:focus {
         background-color: #3F3F46 !important;
         border-color: #3F3F46 !important;
+        color: #FFFFFF !important;
+        box-shadow: none !important;
     }
-    /* Secondary 버튼 무채색 */
     div.stButton > button[kind="secondary"],
     div.stButton > button[data-testid="baseButton-secondary"] {
         background-color: #F4F4F5 !important;
@@ -36,36 +46,54 @@ st.markdown(
         color: #18181B !important;
     }
     div.stButton > button[kind="secondary"]:hover,
-    div.stButton > button[data-testid="baseButton-secondary"]:hover {
+    div.stButton > button[data-testid="baseButton-secondary"]:hover,
+    div.stButton > button[kind="secondary"]:focus,
+    div.stButton > button[data-testid="baseButton-secondary"]:focus {
         background-color: #E4E4E7 !important;
-        border-color: #A1A1AA !important;
+        border-color: #27272A !important;
+        color: #18181B !important;
+        box-shadow: none !important;
+    }
+    /* 탭(재료 넣기 / 수정·삭제) 선택 및 마우스 호버 색상 무채색 */
+    button[data-baseweb="tab"],
+    button[data-baseweb="tab"]:hover,
+    button[data-baseweb="tab"]:focus,
+    button[data-baseweb="tab"][aria-selected="true"] {
+        color: #18181B !important;
+    }
+    button[data-baseweb="tab"]:hover p,
+    button[data-baseweb="tab"][aria-selected="true"] p {
+        color: #18181B !important;
+        font-weight: 700 !important;
+    }
+    div[data-baseweb="tab-highlight"] {
+        background-color: #18181B !important;
+    }
+    /* 입력창, 셀렉트박스, 멀티셀렉트(재료 선택), 날짜입력 호버 및 포커스 테두리 무채색 */
+    div[data-baseweb="input"]:hover,
+    div[data-baseweb="input"]:focus-within,
+    div[data-baseweb="base-input"]:hover,
+    div[data-baseweb="base-input"]:focus-within,
+    div[data-baseweb="select"] > div:hover,
+    div[data-baseweb="select"] > div:focus-within {
+        border-color: #27272A !important;
+        box-shadow: 0 0 0 1px #27272A !important;
     }
     /* Multiselect 선택 태그 무채색 */
     span[data-baseweb="tag"] {
         background-color: #27272A !important;
         color: #FFFFFF !important;
     }
-    span[data-baseweb="tag"] span {
+    span[data-baseweb="tag"] span,
+    span[data-baseweb="tag"] svg {
         color: #FFFFFF !important;
+        fill: #FFFFFF !important;
     }
-    /* 라디오 버튼 선택 색상 무채색 */
+    /* 라디오 버튼(냉장/냉동) 선택 점 및 호버 무채색 */
     div[role="radiogroup"] label[data-baseweb="radio"] > div:first-child {
-        border-color: #3F3F46 !important;
+        border-color: #27272A !important;
     }
     div[role="radiogroup"] label[data-baseweb="radio"] > div:first-child > div {
-        background-color: #18181B !important;
-    }
-    /* 입력창·셀렉트박스 포커스 테두리 무채색 */
-    div[data-baseweb="input"]:focus-within,
-    div[data-baseweb="select"] > div:focus-within {
-        border-color: #27272A !important;
-        box-shadow: 0 0 0 1px #27272A !important;
-    }
-    /* 탭 강조선 무채색 */
-    button[data-baseweb="tab"][aria-selected="true"] {
-        color: #18181B !important;
-    }
-    div[data-baseweb="tab-highlight"] {
         background-color: #18181B !important;
     }
     /* 기본 알림창(stAlert) 무채색 */
@@ -843,7 +871,6 @@ def render_recipe_cards_html(visible_recipes, target_labels, chosen_ingredients,
     return clean_html(raw)
 
 def render_monochrome_banner(msg_md):
-    """기존 파란색 st.info 대신 무채색 안내 배너를 렌더링하는 함수"""
     cleaned = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", html.escape(msg_md))
     cleaned = re.sub(r"`(.*?)`", r"<code style='background:#E4E4E7; color:#18181B; padding:1px 5px; border-radius:4px;'>\1</code>", cleaned)
     banner_html = f"""
