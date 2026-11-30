@@ -1,3 +1,4 @@
+코드 (202502303 이도경)
 import datetime
 import html
 import json
@@ -12,7 +13,6 @@ import streamlit as st
 
 st.set_page_config(page_title="스마트 냉장고", page_icon="🧊", layout="wide")
 
-# 냉장고 외 모든 UI(호버, 포커스, 탭, 버튼, 상단바, 드롭다운)를 무채색으로 강제 고정
 st.markdown(
     """
     <style>
@@ -112,7 +112,6 @@ st.markdown(
 
 DATA_FILE = "fridge_data.json"
 
-# 1. 확장 식재료 DB (80종: 냉장/냉동 기본 소비기한 & 아이콘)
 SHELF_LIFE_DB = {
     "우유": {"냉장": 10, "냉동": 30, "icon": "🥛"},
     "계란": {"냉장": 21, "냉동": 30, "icon": "🥚"},
@@ -409,7 +408,6 @@ def save_data(items):
     except Exception:
         pass
 
-# 2. 크롤링된 구어체·사투리·특수번호를 제거하고 표준 반말('~한다.')로 정제하는 함수
 CIRCLE_NUM_RE = r"[\u2460-\u24FF\u2776-\u2793\u3251-\u32BF]"
 
 def normalize_single_sentence(raw_sentence):
@@ -542,7 +540,6 @@ def extract_clean_steps(raw_blocks, max_steps=4):
             break
     return [f"{idx}. {s}" for idx, s in enumerate(sentences, 1)]
 
-# 3. 3대 레시피 크롤러
 def fetch_10000recipe_detail(item_tuple):
     title, detail_url, ingredients = item_tuple
     ing_joined = ", ".join(ingredients)
@@ -751,7 +748,6 @@ def search_combo_recipes(ingredients):
         ]
     return all_recipes
 
-# 4. 2도어 파스텔 냉장고 HTML 렌더링 (냉장고 컬러 유지)
 def build_shelf_items_html(items, empty_msg):
     if not items:
         return f"<div style='text-align:center; color:#78909C; font-size:12px; padding-top:35px;'>{empty_msg}</div>"
@@ -851,7 +847,6 @@ def render_fridge_html(items, freezer_open=False, fridge_open=False):
     """
     return clean_html(raw)
 
-# 무채색 레시피 카드 보드 + 원본 링크 + 일치 재료 볼드체 강조
 def render_recipe_cards_html(visible_recipes, target_labels, chosen_ingredients, total_count):
     badges = " <span style='color:#71717A; font-weight:bold;'>+</span> ".join([
         f"<span style='background:#F4F4F5; color:#18181B; padding:3px 11px; border-radius:16px; font-weight:700; font-size:13px; border:1px solid #D4D4D8;'>{html.escape(lbl)}</span>"
@@ -906,7 +901,6 @@ def render_monochrome_banner(msg_md):
     """
     st.markdown(clean_html(banner_html), unsafe_allow_html=True)
 
-# 5. 세션 상태 초기화
 if "fridge_items" not in st.session_state:
     st.session_state.fridge_items = load_data()
 if "freezer_open" not in st.session_state:
@@ -924,7 +918,6 @@ if "target_labels" not in st.session_state:
 if "chosen_ingredients" not in st.session_state:
     st.session_state.chosen_ingredients = []
 
-# 6. 메인 UI 레이아웃
 col_left, col_right = st.columns([1, 1.15], gap="large")
 
 with col_left:
@@ -1020,7 +1013,6 @@ with col_right:
 
 st.divider()
 
-# 7. 임박 재료 선택 & 조합 레시피 추천 (개수 제한 없음)
 sorted_items = sorted(st.session_state.fridge_items, key=lambda x: x["남은일수"] if x.get("남은일수") is not None else 999999)
 cb_options = []
 label_to_name = {}
