@@ -1,4 +1,3 @@
-코드 (202502303 이도경)
 import datetime
 import html
 import json
